@@ -46,8 +46,9 @@ nav{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}#need{font-weight:700;c
 <p><b>טיפ:</b> גם בשאלות של בחירה אפשר להוסיף משפט משלך. כל משפט שתוסיפי יהפוך את הסוכנת שלך לדומה לך יותר.</p>
 <p>כל תשובה סורגת עוד תמונה בפסיפס.</p></div>
 <div id="bl" role="group" aria-label="השאלות, ריבוע סרוג לכל שאלה"></div></div></header>
-<main><div class="k"><canvas id="edge" aria-hidden="true"></canvas></div><div class="w"><form id="f" novalidate></form>
+<main><div class="k"><canvas id="edge" aria-hidden="true"></canvas></div><div class="w"><div class="tag" id="who" hidden><p><b id="whon"></b></p><nav><button type="button" id="yes">כן, להמשיך</button><button type="button" class="b" id="nope">לא, למחוק ולהתחיל חדש</button></nav></div><form id="f" novalidate></form>
 <section id="r" hidden><h2 tabindex="-1" id="rt">הפסיפס מוכן</h2><p class="h" id="miss"></p>
+<label id="ul" hidden>הכתובת של הסוכנת שלך<input type="text" id="url" autocomplete="off" dir="ltr" inputmode="url" placeholder="my-agent.vercel.app"><small>הכתובת הקצרה מ-Vercel, מתוך Domains</small></label>
 <label>הסיסמה של הסוכנת<input type="password" id="pw" autocomplete="off" dir="ltr"></label>
 <p class="h">זו הסיסמה שהמצאת וכתבת ב-Vercel תחת AGENT_TOKEN.</p>
 <h2>זה נשמע כמוך?</h2><p class="h">הסוכנת תכתוב שלוש הודעות כמו שאת היום. לא נשמע כמוך? כותבים מה לתקן ובודקים שוב.</p>
@@ -67,6 +68,7 @@ nav{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}#need{font-weight:700;c
 {
 let Q=[],SL=[];
 const $=i=>document.getElementById(i),K='reunion2106v27';
+const HUB=/\/quiz$/.test(location.pathname);   // the same page on the arena's site: everything goes to her agent in a locked envelope
 const ids=q=>q.fields.flatMap(f=>f.kind==='scales'?f.pairs.map((_,i)=>f.id+i):[f.id]);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let S={i:0,a:{},end:false};
@@ -112,19 +114,34 @@ $('f').addEventListener('submit',e=>{e.preventDefault();const q=Q[S.i],m=q.optio
  S.i<Q.length-1?S.i++:S.end=true;draw(1)});
 $('tch').addEventListener('change',e=>{S.a.teacher=e.target.checked?'1':'';save()});
 $('fix').addEventListener('input',e=>{S.a.fix=e.target.value;save()});
+const b64=b=>{let s='';new Uint8Array(b).forEach(x=>s+=String.fromCharCode(x));return btoa(s)},un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function post(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),d=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:'משהו השתבש, שגיאה '+r.status);return d}
+async function sealed(path,body){const url=$('url').value.trim(),C=globalThis.crypto?.subtle,P={name:'ECDH',namedCurve:'P-256'},enc=t=>new TextEncoder().encode(t);
+ if(!url)throw new Error('חסרה הכתובת של הסוכנת שלך');if(!C)throw new Error('הדפדפן הזה ישן מדי. נסי בדפדפן אחר.');
+ const {key}=await post('api/box/key',{url}),mine=await C.generateKey(P,false,['deriveBits']),theirs=await C.importKey('raw',un(key),P,false,[]);
+ const aes=await C.importKey('raw',await C.digest('SHA-256',await C.deriveBits({name:'ECDH',public:theirs},mine.privateKey,256)),'AES-GCM',false,['encrypt','decrypt']);
+ const iv=crypto.getRandomValues(new Uint8Array(12)),data=await C.encrypt({name:'AES-GCM',iv,additionalData:enc('to-agent')},aes,enc(JSON.stringify({path,...body})));
+ const a=await post('api/box',{url,epk:b64(await C.exportKey('raw',mine.publicKey)),iv:b64(iv),data:b64(data)});
+ const d=JSON.parse(new TextDecoder().decode(await C.decrypt({name:'AES-GCM',iv:un(a.iv),additionalData:enc('to-browser')},aes,un(a.data))));
+ if(!d.ok)throw new Error(typeof d.detail==='string'?d.detail:'משהו השתבש');return d.body}
 async function ask(path,body,btn,busy){const t=btn.textContent;btn.disabled=true;btn.textContent=busy;
- try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('pw').value,answers:S.a,...body})}),d=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:'משהו השתבש, שגיאה '+r.status);return d}
+ try{return await(HUB?sealed:post)(path,{password:$('pw').value,answers:S.a,...body})}
  finally{btn.disabled=false;btn.textContent=t}}
 $('pv').onclick=async e=>{const s=$('smp');s.textContent='';const put=t=>{const p=document.createElement('p');p.textContent=t;s.append(p)};
  try{(await ask('preview',{},e.target,'כותבת…')).messages.forEach(put)}catch(x){put(x.message)}};
 $('cn').onclick=async e=>{const o=$('ok');o.textContent='';
  try{const d=await ask('connect',{room:$('room').value},e.target,'נכנסת…');o.textContent='הסוכנת בחדר. ';const a=document.createElement('a');a.href=d.room;a.textContent='לראות את החדר';a.target='_blank';o.append(a)}catch(x){o.textContent=x.message}};
+if(HUB){$('ul').hidden=false;$('url').addEventListener('input',e=>{S.url=e.target.value;save()});const c=new URLSearchParams(location.search).get('room');if(c)$('room').value=c}
 $('ed').onclick=()=>{S.end=false;S.i=0;draw(1)};
-let sure=0;$('cl').onclick=e=>{if(!sure){sure=1;e.target.textContent='למחוק הכול? לחיצה נוספת מוחקת';setTimeout(()=>{sure=0;$('cl').textContent='מחיקת התשובות'},5000);return}sure=0;S={i:0,a:{},end:false};draw(1)};
+let sure=0;$('cl').onclick=e=>{if(!sure){sure=1;e.target.textContent='למחוק הכול? לחיצה נוספת מוחקת';setTimeout(()=>{sure=0;$('cl').textContent='מחיקת התשובות'},5000);return}sure=0;S={i:0,a:{},end:false};$('url').value='';draw(1)};
 function build(){$('bl').innerHTML=Q.map((_,n)=>`<button type="button" id="q${n}"></button>`).join('');
 Q.forEach((_,n)=>$('q'+n).onclick=()=>{S.i=n;S.end=false;draw(1)})}
-function start(d){try{const o=d?.a?d:JSON.parse(localStorage.getItem(K));if(o?.a)S={i:Math.min(Math.max(o.i|0,0),Q.length-1),a:o.a,end:!!o.end}}catch(e){}draw()}
+function start(d){try{const o=d?.a?d:JSON.parse(localStorage.getItem(K));if(o?.a)S={i:Math.min(Math.max(o.i|0,0),Q.length-1),a:o.a,end:!!o.end,url:String(o.url??'')}}catch(e){}
+ $('url').value=S.url??'';if(!HUB||!Object.keys(S.a).length)return draw();
+ // many girls share this address, so on a shared computer the page asks whose answers these are before it shows them
+ $('whon').textContent=`יש כאן שאלון שמור${v('name')?' של '+v('name'):''}. זה שלך?`;$('who').hidden=false;$('f').hidden=true;$('bl').hidden=true;
+ const go=()=>{$('who').hidden=true;$('bl').hidden=false;draw(1)};$('yes').onclick=go;$('nope').onclick=()=>{S={i:0,a:{},end:false};$('url').value='';go()}}
 fetch('questions.json').then(r=>r.json()).then(d=>{Q=d;$('cnt').textContent=Q.length+' שאלות קצרות. ';build();start()}).catch(()=>{$('f').textContent='השאלון לא נטען. רענני את הדף.'});
 }
 </script></body></html>
